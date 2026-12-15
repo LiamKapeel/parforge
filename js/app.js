@@ -480,7 +480,9 @@
       pars = dr.strings.map((_, i) => DF.parFor(dr, i, level));
       results[bi].parStart = [...pars];
       rep = 0; phase = 'idle';
-      els.block.textContent = `Drill ${bi + 1} of ${plan.blocks.length} · ${DF.CATEGORIES[dr.cat].label}`;
+      els.block.textContent = plan.series
+        ? `Stage ${bi + 1} of ${plan.blocks.length} · ${block().reps} run${block().reps > 1 ? 's' : ''} each`
+        : `Drill ${bi + 1} of ${plan.blocks.length} · ${DF.CATEGORIES[dr.cat].label}`;
       els.name.textContent = dr.name;
       els.info.innerHTML = `
         <h3>${esc(dr.name)}</h3>
@@ -490,10 +492,30 @@
         <ul class="cues">${dr.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
         ${dr.style ? `<p class="muted small">${esc(dr.style)}</p>` : ''}
         <p class="muted small">Keys: <kbd>Space</kbd> start/pause · <kbd>C</kbd> clean · <kbd>X</kbd> miss · <kbd>↑↓</kbd> par · <kbd>N</kbd> next drill</p>`;
-      els.info.classList.add('open');
-      setTimeout(() => els.info.classList.remove('open'), 6000);
+      // In a series, keep the stage clear during look-over; the brief is one tap away on "i".
+      if (!(plan.series && bi > 0)) {
+        els.info.classList.add('open');
+        setTimeout(() => els.info.classList.remove('open'), 6000);
+      } else els.info.classList.remove('open');
       els.done.hidden = true;
       updateHud(); drawStage(); setPhase('idle');
+      if (plan.series?.auto && (bi > 0 || startedOnce)) lookover();
+    }
+
+    /* Series mode: count down a look-over period on the new stage, then start run 1 automatically. */
+    let startedOnce = false;
+    function lookover() {
+      clearTimers();
+      let left = plan.series.lookover;
+      setPhase('lookover');
+      const tick = () => {
+        els.phase.textContent = `LOOK OVER · ${left}s`;
+        els.clock.textContent = String(left);
+        if (left === 3) DF.Audio.tick();
+      };
+      tick();
+      DF.Audio.say(`Stage ${bi + 1}. ${drill().name}. ${drill().start}`);
+      timers.push(setInterval(() => { left--; if (left <= 0) { clearTimers(); startRep(); } else tick(); }, 1000));
     }
 
     function drawStage() {
@@ -510,7 +532,7 @@
       curPar = pars[si()];
       els.rep.textContent = Math.min(phase === 'reset' ? rep : rep + 1, b.reps);
       els.repOf.textContent = `/ ${b.reps}`;
-      els.str.textContent = s.label || (dr.kind === 'refine' ? 'Refinement — slow & perfect' : '');
+      els.str.textContent = s.label || (dr.scene ? 'Start: ' + dr.start : dr.kind === 'refine' ? 'Refinement — slow & perfect' : '');
       els.par.textContent = curPar == null ? `${s.pace}s pace` : fmt(curPar);
       const g = results[bi].grades;
       els.dots.innerHTML = Array.from({ length: b.reps }, (_, i) => `<i class="${g[i] === true ? 'c' : g[i] === false ? 'm' : i < rep ? 'u' : ''}"></i>`).join('');
@@ -523,12 +545,12 @@
       phase = p;
       stage.classList.toggle('spinning', p === 'shooting' && !!drill().scene?.opts?.spin);
       document.querySelector('.runner').dataset.phase = p;
-      const L = { idle: 'READY', standby: 'STANDBY', shooting: 'SHOOT', reset: 'RESET', drilldone: 'DONE' };
+      const L = { idle: 'READY', standby: 'STANDBY', shooting: 'SHOOT', reset: 'RESET', drilldone: 'DONE', lookover: 'LOOK OVER' };
       els.phase.textContent = L[p];
-      els.go.innerHTML = (p === 'idle' || p === 'drilldone') ? '▶ START' : '❚❚ PAUSE';
+      els.go.innerHTML = p === 'lookover' ? '▶ START NOW' : (p === 'idle' || p === 'drilldone') ? '▶ START' : '❚❚ PAUSE';
     }
 
-    function clearTimers() { timers.forEach(clearTimeout); timers = []; cancelAnimationFrame(raf); DF.Audio.cancelAll(); }
+    function clearTimers() { timers.forEach(t => { clearTimeout(t); clearInterval(t); }); timers = []; cancelAnimationFrame(raf); DF.Audio.cancelAll(); }
 
     function startRep() {
       if (rep >= block().reps) return finishBlock();
@@ -567,7 +589,7 @@
       setPhase('reset');
       updateHud();
       if (rep >= block().reps) { timers.push(setTimeout(finishBlock, st.reset * 1000)); return; }
-      if (st.auto) {
+      if (st.auto || plan.series?.auto) {
         let left = st.reset;
         els.phase.textContent = `RESET ${left}`;
         const iv = setInterval(() => { left--; if (phase !== 'reset') return clearInterval(iv); els.phase.textContent = left > 0 ? `RESET ${left}` : 'RESET'; }, 1000);
@@ -603,6 +625,7 @@
       } else if (pars[0] != null) {
         verdict = graded.length ? `${clean}/${graded.length} clean. Grade at least 5 reps for automatic par changes.` : 'Tip: tap ✓ / ✕ (or press C / X) after each rep and ParForge will move your par.';
       } else verdict = 'Refinement block done. Smooth is the goal here.';
+      if (dr.scene) verdict = graded.length ? `${clean}/${graded.length} clean runs.` : 'Stage done. Tap ✓ / ✕ after each run to track clean runs.';
       pars.forEach((p, i) => { if (p != null) DF.setPar(dr.id, i, p); });
       r.parEnd = [...pars];
       const last = bi >= plan.blocks.length - 1;
@@ -610,19 +633,35 @@
       els.done.hidden = false;
       els.done.innerHTML = `
         <div class="dd-card">
-          <p class="eyebrow">Drill complete</p>
+          <p class="eyebrow">${dr.scene ? (plan.series ? `Stage ${bi + 1} of ${plan.blocks.length} complete` : 'Stage complete') : 'Drill complete'}</p>
           <h2>${esc(dr.name)}</h2>
           <p class="dd-verdict ${change < 0 ? 'ok-t' : change > 0 ? 'warn-t' : ''}">${verdict}</p>
           ${change ? `<div class="dd-par"><span class="mono">${fmt(r.parStart[0])}</span> → <b class="mono">${fmt(pars[0])}</b><small>new par saved</small></div>` : ''}
           ${next ? `<p class="muted">Up next: <b>${esc(next.name)}</b> — ${esc(next.start)}</p>` : ''}
           <div class="dd-btns">
             <button class="btn btn-ghost" id="ddAgain">↺ Run it again</button>
-            <button class="btn btn-primary btn-lg" id="ddNext">${last ? 'Finish session ✓' : 'Next drill →'}</button>
+            ${dr.scene ? `<button class="btn btn-ghost" id="ddSave">${dr.scene.saved ? '★ Saved' : '☆ Save stage'}</button>` : ''}
+            <button class="btn btn-primary btn-lg" id="ddNext">${last ? 'Finish session ✓' : dr.scene ? 'Next stage →' : 'Next drill →'}</button>
           </div>
         </div>`;
-      $('#ddAgain').onclick = () => { results[bi].grades = []; loadBlock(); };
+      $('#ddAgain').onclick = () => { clearTimers(); results[bi].grades = []; loadBlock(); };
       $('#ddNext').onclick = nextBlock;
-      DF.Audio.say(last ? 'Session complete.' : 'Drill complete.');
+      if ($('#ddSave')) $('#ddSave').onclick = () => {
+        const sc = dr.scene;
+        d.stages = d.stages || [];
+        if (!d.stages.some(x => x.id === sc.id)) d.stages.unshift(sc);
+        (d.stages.find(x => x.id === sc.id) || sc).saved = true; sc.saved = true;
+        DF.store.save(); $('#ddSave').textContent = '★ Saved';
+      };
+      DF.Audio.say(last ? 'Session complete.' : dr.scene ? 'Stage complete.' : 'Drill complete.');
+      // Series mode: move on to the next stage by itself after a short pause.
+      if (plan.series?.auto && !last) {
+        let left = 6;
+        const btn = $('#ddNext');
+        const tick = () => { btn.textContent = `Next stage in ${left}s →`; };
+        tick();
+        timers.push(setInterval(() => { left--; if (left <= 0) nextBlock(); else tick(); }, 1000));
+      }
     }
 
     function nextBlock() {
@@ -651,7 +690,8 @@
 
     function togglePlay() {
       DF.Audio.unlock();
-      if (phase === 'idle') startRep();
+      startedOnce = true;
+      if (phase === 'idle' || phase === 'lookover') { clearTimers(); startRep(); }
       else if (phase === 'drilldone') nextBlock();
       else { clearTimers(); setPhase('idle'); updateHud(); }
     }
@@ -752,6 +792,8 @@
     d.stageOpts = Object.assign({}, DF.STAGE_DEFAULTS, d.stageOpts || {});
     d.stages = d.stages || [];
     const o = d.stageOpts;
+    d.seriesOpts = Object.assign({ runs: 3, count: 10, lookover: 20 }, d.seriesOpts || {});
+    const so = d.seriesOpts;
     let sport = d.stageSport || d.profile?.sport || 'uspsa';
     const level = d.profile?.level ?? 0;
     let showOrder = false;
@@ -770,6 +812,18 @@
 
     const SIZE_L = { short: 'Short course', medium: 'Medium course', long: 'Field course' };
     const TOGGLES = [['star', 'Texas Star'], ['poppers', 'Poppers'], ['plates', 'Plates & racks'], ['ns', 'No-shoots'], ['hc', 'Hard cover'], ['props', 'Barrels & walls'], ['spin', 'Star spins on the beep']];
+
+    function stepper(label, key, val, min, max, unit, step = 1) {
+      return `<div class="stepper"><small>${label}</small>
+        <div class="stp"><button class="btn btn-xs" data-stp="${key}" data-d="${-step}" data-min="${min}" data-max="${max}">−</button>
+        <b class="mono">${val}${unit}</b>
+        <button class="btn btn-xs" data-stp="${key}" data-d="${step}" data-min="${min}" data-max="${max}">+</button></div></div>`;
+    }
+    function seriesMinutes() {
+      const par = DF.stagePar(cur)[level];
+      const perRun = (st.delayMin + st.delayMax) / 2 + par + st.reset + 1;
+      return Math.round(so.count * (so.lookover + so.runs * perRun + 8) / 60);
+    }
 
     function render() {
       const dr = DF.stageDrill(cur.id);
@@ -792,7 +846,7 @@
           </div>
           <div class="plan-actions">
             <button class="btn btn-ghost btn-lg" id="stgNew">🎲 New stage</button>
-            <button class="btn btn-primary btn-lg" id="stgShoot">▶ Shoot this stage</button>
+            <button class="btn btn-primary btn-lg" id="stgShoot">▶ Shoot this stage ×${so.runs}</button>
           </div>
         </header>
 
@@ -817,6 +871,22 @@
           </aside>
         </div>
 
+        <div class="panel stg-series">
+          <div class="stg-series-head">
+            <div>
+              <h3>Stage series <span class="badge ok">hands-free</span></h3>
+              <p class="hint">Runs this stage, then brand-new random stages one after another. Each new stage gets a look-over countdown and then starts on its own, so you never have to walk back to the screen.</p>
+            </div>
+            <button class="btn btn-primary btn-lg" id="seriesGo">▶ Start ${so.count}-stage series</button>
+          </div>
+          <div class="series-grid">
+            ${stepper('Runs per stage', 'runs', so.runs, 1, 10, '')}
+            ${stepper('Stages in series', 'count', so.count, 2, 25, '')}
+            ${stepper('Look-over time', 'lookover', so.lookover, 5, 90, 's', 5)}
+            <div class="series-est"><small>Estimated time</small><b class="mono">~${seriesMinutes()} min</b></div>
+          </div>
+        </div>
+
         <div class="panel stg-opts">
           <h3>Generator options <small class="muted">(changing one rolls a new stage)</small></h3>
           <div class="stg-opt-row">
@@ -839,9 +909,26 @@
 
       $('#stgNew').onclick = () => { cur = make(); render(); };
       $('#stgShoot').onclick = () => {
-        d.runPlan = { blocks: [{ phase: 'test', drillId: 'stage:' + cur.id, reps: 5 }], sport: cur.sport, level, minutes: 0, back: '#/stages' };
+        d.runPlan = { blocks: [{ phase: 'test', drillId: 'stage:' + cur.id, reps: so.runs }], sport: cur.sport, level, minutes: 0, back: '#/stages' };
         DF.store.save(); DF.Audio.unlock(); go('#/run');
       };
+      $('#seriesGo').onclick = () => {
+        // Current stage first, then fresh random stages with the same options.
+        const list = [cur];
+        for (let i = 1; i < so.count; i++) list.push(DF.generateStage(o, sport));
+        d.seriesStages = list.slice(1);
+        d.runPlan = {
+          blocks: list.map(x => ({ phase: 'test', drillId: 'stage:' + x.id, reps: so.runs })),
+          sport: cur.sport, level, minutes: 0, back: '#/stages',
+          series: { auto: true, lookover: so.lookover },
+        };
+        DF.store.save(); DF.Audio.unlock(); go('#/run');
+      };
+      $$('[data-stp]').forEach(b => b.onclick = () => {
+        const k = b.dataset.stp;
+        so[k] = Math.max(+b.dataset.min, Math.min(+b.dataset.max, so[k] + +b.dataset.d));
+        DF.store.save(); render();
+      });
       $('#stgOrder').onclick = () => { showOrder = !showOrder; render(); };
       $('#stgSave').onclick = () => { cur.saved = !cur.saved; DF.store.save(); render(); };
       seg('#stgSport', v => { sport = d.stageSport = v; cur = make(); render(); });

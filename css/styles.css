@@ -489,3 +489,19 @@ body[data-route=run] main { max-width: none; padding: 0; }
   .bench-grid { grid-template-columns: 1fr 80px 80px; gap: 8px; }
   .stg-view { aspect-ratio: 4 / 3; }
 }
+
+/* ───── stage series ───── */
+.stg-series { margin-top: 16px; border-color: rgba(255, 106, 43, .35); background: linear-gradient(160deg, rgba(255, 106, 43, .07), var(--panel) 60%); }
+.stg-series-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+.stg-series-head h3 { margin-top: 0; }
+.stg-series-head .hint { max-width: 620px; margin: 0; }
+.series-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+.stepper, .series-est { background: var(--bg2); border: 1px solid var(--line2); border-radius: 12px; padding: 10px 14px; }
+.stepper small, .series-est small { display: block; color: var(--muted); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+.stp { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stp b { font-size: 24px; }
+.stp .btn { width: 34px; height: 34px; padding: 0; font-size: 18px; }
+.series-est b { font-size: 24px; color: var(--accent); }
+.runner[data-phase=lookover] .phase-lab { color: var(--accent2); }
+.runner[data-phase=lookover] .clock { color: var(--accent2); }
+@media (max-width: 720px) { .series-grid { grid-template-columns: 1fr 1fr; } }

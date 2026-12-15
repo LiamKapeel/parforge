@@ -155,7 +155,8 @@ window.DF = window.DF || {};
 
   /** Build a runnable drill object from a stored stage. */
   DF.stageDrill = function (id) {
-    const st = (DF.store.get().stages || []).find(s => s.id === id);
+    const d = DF.store.get();
+    const st = [...(d.stages || []), ...(d.seriesStages || [])].find(s => s.id === id);
     if (!st) return undefined;
     const c = st.counts;
     const parts = [
