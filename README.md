@@ -48,6 +48,8 @@ python -m http.server 8000
 3. On GitHub, go to **Settings → Pages → Build and deployment**. Set **Source** to *Deploy from a branch*, **Branch** to `main`, and the folder to `/ (root)`, then save.
 4. After a minute or so the site is live at `https://<you>.github.io/parforge/`.
 
+**When you deploy an update, change the `?v=` number on the CSS and JS links in `index.html`.** A CDN in front of the site (Cloudflare on a custom domain, for example) can cache `.js` and `.css` files for hours. A new `?v=` value makes browsers and the CDN fetch the new files right away.
+
 The `.nojekyll` file stops GitHub from running Jekyll on the folder. Netlify, Vercel and Cloudflare Pages also work: point any of them at this folder and leave the build command empty.
 
 ## Project layout
