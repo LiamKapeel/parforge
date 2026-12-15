@@ -42,6 +42,7 @@
           <a class="btn btn-primary btn-lg" href="#/build">${has ? 'Build a new session' : 'Build my session'} <span>→</span></a>
           ${has && d.plan ? `<a class="btn btn-ghost btn-lg" href="#/plan">Resume today's plan</a>` : `<a class="btn btn-ghost btn-lg" href="#/library">Browse drills</a>`}
           <a class="btn btn-ghost btn-lg" href="#/stages?new=1">🎲 Random stage</a>
+          <a class="btn btn-ghost btn-lg" href="#/stages?series=1">⏭ Stage series</a>
         </div>
         ${hist.length ? `
         <div class="stat-strip">
@@ -792,13 +793,16 @@
     d.stageOpts = Object.assign({}, DF.STAGE_DEFAULTS, d.stageOpts || {});
     d.stages = d.stages || [];
     const o = d.stageOpts;
-    d.seriesOpts = Object.assign({ runs: 3, count: 10, lookover: 20 }, d.seriesOpts || {});
+    d.seriesOpts = Object.assign({ runs: 3, count: 10, lookover: 20, source: 'random' }, d.seriesOpts || {});
     const so = d.seriesOpts;
+    d.playlist = (d.playlist || []).filter(id => d.stages.some(x => x.id === id));
+    const findStage = id => d.stages.find(x => x.id === id);
+    const fromHash = /series=1/.test(location.hash);
     let sport = d.stageSport || d.profile?.sport || 'uspsa';
     const level = d.profile?.level ?? 0;
     let showOrder = false;
     const fresh = /new=1/.test(location.hash);
-    if (fresh) history.replaceState(null, '', '#/stages');
+    if (fresh || fromHash) history.replaceState(null, '', '#/stages');
     let cur = !fresh && d.stages.find(x => x.id === d.currentStage);
     if (!cur) cur = make();
 
@@ -819,10 +823,35 @@
         <b class="mono">${val}${unit}</b>
         <button class="btn btn-xs" data-stp="${key}" data-d="${step}" data-min="${min}" data-max="${max}">+</button></div></div>`;
     }
+    function seriesList() {
+      return so.source === 'playlist' ? d.playlist.map(findStage).filter(Boolean) : null;
+    }
     function seriesMinutes() {
-      const par = DF.stagePar(cur)[level];
-      const perRun = (st.delayMin + st.delayMax) / 2 + par + st.reset + 1;
-      return Math.round(so.count * (so.lookover + so.runs * perRun + 8) / 60);
+      const list = seriesList() || Array(so.count).fill(cur);
+      const sec = list.reduce((a, x) => a + so.lookover + 8 + so.runs * ((st.delayMin + st.delayMax) / 2 + DF.stagePar(x)[level] + st.reset + 1), 0);
+      return Math.round(sec / 60);
+    }
+    function playlistPanel() {
+      const list = seriesList();
+      const inList = d.playlist.includes(cur.id);
+      return `
+        <div class="pl">
+          <div class="pl-head">
+            <b>Your playlist</b><span class="muted small">${list.length} stage${list.length === 1 ? '' : 's'}. Runs top to bottom.</span>
+            <button class="btn btn-sm ${inList ? '' : 'btn-primary'}" id="plAdd" ${inList ? 'disabled' : ''}>${inList ? '✓ This stage is in the playlist' : '+ Add this stage (' + esc(cur.name) + ')'}</button>
+          </div>
+          ${list.length ? `<ol class="pl-list">${list.map((x, i) => `
+            <li class="${x.id === cur.id ? 'on' : ''}">
+              <span class="pl-n mono">${i + 1}</span>
+              <button class="pl-name" data-stg="${x.id}"><b>${esc(x.name)}</b><small>${x.sport.toUpperCase()} · ${SIZE_L[x.size]} · ${x.rounds} rds</small></button>
+              <span class="pl-btns">
+                <button class="btn btn-xs" data-pl="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
+                <button class="btn btn-xs" data-pl="down" data-i="${i}" ${i === list.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
+                <button class="btn btn-xs" data-pl="del" data-i="${i}" title="Remove">✕</button>
+              </span>
+            </li>`).join('')}</ol>`
+          : `<p class="hint pl-empty">Empty. Use <b>🎲 New stage</b> or pick one from "Recent & saved stages" below, then press <b>+ Add this stage</b>. Repeat to build the order you want.</p>`}
+        </div>`;
     }
 
     function render() {
@@ -846,6 +875,7 @@
           </div>
           <div class="plan-actions">
             <button class="btn btn-ghost btn-lg" id="stgNew">🎲 New stage</button>
+            <button class="btn btn-ghost btn-lg" id="stgToSeries">⏭ Stage series</button>
             <button class="btn btn-primary btn-lg" id="stgShoot">▶ Shoot this stage ×${so.runs}</button>
           </div>
         </header>
@@ -871,17 +901,24 @@
           </aside>
         </div>
 
-        <div class="panel stg-series">
+        <div class="panel stg-series" id="seriesPanel">
           <div class="stg-series-head">
             <div>
               <h3>Stage series <span class="badge ok">hands-free</span></h3>
-              <p class="hint">Runs this stage, then brand-new random stages one after another. Each new stage gets a look-over countdown and then starts on its own, so you never have to walk back to the screen.</p>
+              <p class="hint">Shoots a list of stages one after another. Each new stage gets a look-over countdown and then starts on its own, so you never have to walk back to the screen.</p>
+              <div class="seg" id="seriesSrc">
+                <button data-v="random" class="${so.source === 'random' ? 'on' : ''}">🎲 Random stages</button>
+                <button data-v="playlist" class="${so.source === 'playlist' ? 'on' : ''}">📋 My playlist (pick & order)</button>
+              </div>
             </div>
-            <button class="btn btn-primary btn-lg" id="seriesGo">▶ Start ${so.count}-stage series</button>
+            ${so.source === 'playlist'
+              ? `<button class="btn btn-primary btn-lg" id="seriesGo" ${seriesList().length ? '' : 'disabled'}>▶ Start playlist (${seriesList().length})</button>`
+              : `<button class="btn btn-primary btn-lg" id="seriesGo">▶ Start ${so.count}-stage series</button>`}
           </div>
+          ${so.source === 'playlist' ? playlistPanel() : `<p class="hint">Starts with the stage shown above, then ${so.count - 1} brand-new random stages using your generator options.</p>`}
           <div class="series-grid">
             ${stepper('Runs per stage', 'runs', so.runs, 1, 10, '')}
-            ${stepper('Stages in series', 'count', so.count, 2, 25, '')}
+            ${so.source === 'playlist' ? `<div class="series-est"><small>Stages</small><b class="mono">${seriesList().length}</b></div>` : stepper('Stages in series', 'count', so.count, 2, 25, '')}
             ${stepper('Look-over time', 'lookover', so.lookover, 5, 90, 's', 5)}
             <div class="series-est"><small>Estimated time</small><b class="mono">~${seriesMinutes()} min</b></div>
           </div>
@@ -899,7 +936,7 @@
 
         ${d.stages.length > 1 ? `<h2>Recent & saved stages</h2>
         <div class="stg-recent">${d.stages.map(x => `<button class="stg-rc ${x.id === cur.id ? 'on' : ''}" data-stg="${x.id}">
-          <b>${x.saved ? '★ ' : ''}${esc(x.name)}</b><span>${x.sport.toUpperCase()} · ${SIZE_L[x.size]} · ${x.rounds} rds</span></button>`).join('')}</div>` : ''}
+          <b>${x.saved ? '★ ' : ''}${esc(x.name)}</b><span>${x.sport.toUpperCase()} · ${SIZE_L[x.size]} · ${x.rounds} rds${d.playlist.includes(x.id) ? ` · <em class="accent">#${d.playlist.indexOf(x.id) + 1} in playlist</em>` : ''}</span></button>`).join('')}</div>` : ''}
       </section>`;
 
       const view = $('#stgView');
@@ -913,13 +950,19 @@
         DF.store.save(); DF.Audio.unlock(); go('#/run');
       };
       $('#seriesGo').onclick = () => {
-        // Current stage first, then fresh random stages with the same options.
-        const list = [cur];
-        for (let i = 1; i < so.count; i++) list.push(DF.generateStage(o, sport));
-        d.seriesStages = list.slice(1);
+        let list;
+        if (so.source === 'playlist') {
+          list = seriesList();
+          if (!list.length) return;
+        } else {
+          // Current stage first, then fresh random stages with the same options.
+          list = [cur];
+          for (let i = 1; i < so.count; i++) list.push(DF.generateStage(o, sport));
+          d.seriesStages = list.slice(1);
+        }
         d.runPlan = {
           blocks: list.map(x => ({ phase: 'test', drillId: 'stage:' + x.id, reps: so.runs })),
-          sport: cur.sport, level, minutes: 0, back: '#/stages',
+          sport: list[0].sport, level, minutes: 0, back: '#/stages',
           series: { auto: true, lookover: so.lookover },
         };
         DF.store.save(); DF.Audio.unlock(); go('#/run');
@@ -929,18 +972,39 @@
         so[k] = Math.max(+b.dataset.min, Math.min(+b.dataset.max, so[k] + +b.dataset.d));
         DF.store.save(); render();
       });
+      $('#stgToSeries').onclick = jumpToSeries;
+      seg('#seriesSrc', v => { so.source = v; render(); jumpToSeries(); });
+      if ($('#plAdd')) $('#plAdd').onclick = () => {
+        cur.saved = true; // playlist stages are kept permanently
+        if (!d.playlist.includes(cur.id)) d.playlist.push(cur.id);
+        DF.store.save(); render(); jumpToSeries();
+      };
+      $$('[data-pl]').forEach(b => b.onclick = () => {
+        const i = +b.dataset.i, a = d.playlist;
+        if (b.dataset.pl === 'up') [a[i - 1], a[i]] = [a[i], a[i - 1]];
+        if (b.dataset.pl === 'down') [a[i + 1], a[i]] = [a[i], a[i + 1]];
+        if (b.dataset.pl === 'del') a.splice(i, 1);
+        DF.store.save(); render(); jumpToSeries(false);
+      });
       $('#stgOrder').onclick = () => { showOrder = !showOrder; render(); };
-      $('#stgSave').onclick = () => { cur.saved = !cur.saved; DF.store.save(); render(); };
+      $('#stgSave').onclick = () => { cur.saved = !cur.saved || d.playlist.includes(cur.id); DF.store.save(); render(); };
       seg('#stgSport', v => { sport = d.stageSport = v; cur = make(); render(); });
       seg('#stgSize', v => { o.size = v; cur = make(); render(); });
       $$('[data-opt]').forEach(b => b.onclick = () => { const k = b.dataset.opt; o[k] = !o[k]; if (k === 'spin') { cur.opts.spin = o.spin; DF.store.save(); } else cur = make(); render(); });
       $$('[data-stg]').forEach(b => b.onclick = () => { cur = d.stages.find(x => x.id === b.dataset.stg); d.currentStage = cur.id; DF.store.save(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
     }
 
+    function jumpToSeries(flash = true) {
+      const el = $('#seriesPanel'); if (!el) return;
+      el.scrollIntoView({ behavior: flash ? 'smooth' : 'auto', block: 'start' });
+      if (flash) { el.classList.remove('hl'); void el.offsetWidth; el.classList.add('hl'); }
+    }
+
     let onResize = () => {};
     const resize = () => onResize();
     window.addEventListener('resize', resize);
     render();
+    if (fromHash) requestAnimationFrame(() => jumpToSeries());
     return () => window.removeEventListener('resize', resize);
   }
 

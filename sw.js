@@ -1,5 +1,5 @@
 /* ParForge service worker — offline support. Network-first so updates show up immediately. */
-const CACHE = 'parforge-v2';
+const CACHE = 'parforge-v3';
 const ASSETS = ['./', 'index.html', 'css/styles.css', 'js/data.js', 'js/targets.js', 'js/audio.js', 'js/planner.js', 'js/stages.js', 'js/app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
